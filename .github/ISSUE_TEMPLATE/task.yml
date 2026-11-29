@@ -1,0 +1,142 @@
+name: 开发任务
+description: 创建可分工、可验收的开发或数据任务
+title: "[Txx] "
+labels:
+  - "type:feature"
+body:
+  - type: input
+    id: task_id
+    attributes:
+      label: Task ID
+      description: 使用 Txx、DATA-xx 或 BUG-xxx
+      placeholder: T08
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 优先级
+      options:
+        - P0
+        - P1
+        - P2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: size
+    attributes:
+      label: 任务规模
+      options:
+        - S
+        - M
+        - L
+    validations:
+      required: true
+
+  - type: dropdown
+    id: owner
+    attributes:
+      label: 主责成员
+      options:
+        - A
+        - B
+        - C
+        - D
+        - Unassigned
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 领域
+      options:
+        - Platform
+        - Enrollment
+        - Academic
+        - Data
+        - Frontend
+        - QA
+        - Docs
+    validations:
+      required: true
+
+  - type: input
+    id: dependencies
+    attributes:
+      label: 依赖任务
+      description: 填写 Issue 编号或 Task ID；没有写“无”
+      placeholder: T10, #22
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 背景与目标
+      description: 说明为什么需要这个任务，以及完成后要解决什么问题
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围
+      description: 列出必须完成的内容，以及明确不在范围内的内容
+      placeholder: |
+        In scope:
+        - ...
+
+        Out of scope:
+        - ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 完成条件
+      description: 写成可验证的行为或交付物
+    validations:
+      required: true
+
+  - type: textarea
+    id: test_plan
+    attributes:
+      label: 验证计划
+      description: 单元、集成、E2E、压测、数据校验或手工验证
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ai_usage
+    attributes:
+      label: 预期 AI 使用
+      options:
+        - None
+        - Assist
+        - Generated
+        - Data Extraction
+        - Review
+        - Mixed
+    validations:
+      required: true
+
+  - type: textarea
+    id: data_boundary
+    attributes:
+      label: 数据与安全边界
+      description: 说明会处理的数据、脱敏要求和禁止输入 AI 的内容
+      placeholder: 只使用公开教学计划；不读取个人成绩和选课记录。
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 验收证据
+      description: 完成后填写 PR、测试报告、截图、导入报告或演示链接
+    validations:
+      required: false

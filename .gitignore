@@ -1,0 +1,37 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Java
+target/
+*.class
+*.log
+
+# Node
+node_modules/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# IDE and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local data acquisition and generated output
+tmp/
+data/raw/
+data/normalized/
+data/reports/
+*.har
+*.sql.gz
+
+# Keep curated, redacted fixtures under data/fixtures/.
