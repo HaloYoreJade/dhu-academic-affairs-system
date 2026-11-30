@@ -1,12 +1,3 @@
-# GitHub CODEOWNERS template.
-#
-# Before enabling code-owner review, replace placeholder handles with the
-# private GitHub accounts of the four team members. Do not put user IDs,
-# tokens or personal information in this file.
-#
-# Recommended global rule after replacing handles:
-# * @member-a @member-b @member-c @member-d
-#
-# This lets any one of the four team members satisfy CODEOWNERS review.
-# Do not wait for a fixed area owner. A high-risk PR still needs any two
-# non-author human reviewers according to the collaboration guide.
+# Any one of the four team members may satisfy CODEOWNERS review.
+# A high-risk PR still needs any two non-author human reviewers.
+* @RiceXi @sonetto619 @carrotxty @HaloYoreJade

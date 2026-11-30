@@ -4,12 +4,20 @@
 
 - [工程与协作开发指南](docs/engineering-collaboration-guide.md)
 - [任务分工与贡献统计](docs/task-division-and-statistics.md)
+- [团队成员与角色](docs/team-roster.md)
 - [开发计划、技术栈与任务清单](docs/development-plan.md)
 - [东华大学教务系统参考分析](docs/dhu-reference-analysis.md)
 - [GitHub 建库与配置清单](docs/github-setup.md)
 - [安全策略](SECURITY.md)
 
 ## 快速规则
+
+当前成员：
+
+- A：[RiceXi](https://github.com/RiceXi)
+- B：[sonetto619](https://github.com/sonetto619)
+- C：[carrotxty](https://github.com/carrotxty)
+- D：[HaloYoreJade](https://github.com/HaloYoreJade)
 
 1. `main` 分支始终保持可运行、可演示。
 2. 禁止直接向 `main` 推送或强推已有共享分支。

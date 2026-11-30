@@ -26,11 +26,12 @@
 
 ## 3. 邀请成员
 
-- 邀请另外三名成员。
-- 默认授予 Write 权限。
-- 不直接授予 Admin，除非确有必要。
-- 记录成员与 A/B/C/D 的对应关系。
-- 成员加入后更新 `.github/CODEOWNERS`。
+- [x] 邀请 A：`RiceXi`，仓库所有者。
+- [x] 邀请 B：`sonetto619`，Write 权限。
+- [x] 邀请 C：`carrotxty`，Write 权限。
+- [x] 邀请 D：`HaloYoreJade`，Write 权限。
+- [x] 记录成员与 A/B/C/D 的对应关系。
+- [x] 更新 `.github/CODEOWNERS`。
 
 ## 4. 分支保护
 
@@ -116,10 +117,10 @@ blocked
 
 ## 8. CODEOWNERS
 
-四名成员的 GitHub 用户名确认后，将 `.github/CODEOWNERS` 改为：
+四名成员已确认，`.github/CODEOWNERS` 使用：
 
 ```text
-* @member-a @member-b @member-c @member-d
+* @RiceXi @sonetto619 @carrotxty @HaloYoreJade
 ```
 
 含义：

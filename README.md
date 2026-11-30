@@ -37,16 +37,17 @@ GitHub Actions 将在 Maven/pnpm 工程基本成型、构建和测试命令稳�
 
 | 成员 | 主责 |
 |---|---|
-| A | 项目负责人、仓库管理员、平台、认证、DevOps、安全 |
-| B | 第二次选课、集中退课、Redis、Kafka、压测、对账 |
-| C | 教务业务、培养方案、数据采集与导入、排课 |
-| D | 学生端、教务端、导入控制台、E2E、文档与演示 |
+| A [RiceXi](https://github.com/RiceXi) | 项目负责人、仓库管理员、平台、认证、DevOps、安全 |
+| B [sonetto619](https://github.com/sonetto619) | 第二次选课、集中退课、Redis、Kafka、压测、对账 |
+| C [carrotxty](https://github.com/carrotxty) | 教务业务、培养方案、数据采集与导入、排课 |
+| D [HaloYoreJade](https://github.com/HaloYoreJade) | 学生端、教务端、导入控制台、E2E、文档与演示 |
 
 ## 文档
 
 - [开发计划、技术栈与任务清单](docs/development-plan.md)
 - [工程与协作开发指南](docs/engineering-collaboration-guide.md)
 - [任务分工与贡献统计](docs/task-division-and-statistics.md)
+- [团队成员与角色](docs/team-roster.md)
 - [东华大学本科教务选课系统参考分析](docs/dhu-reference-analysis.md)
 - [东华大学数据源登记](docs/data-sources/dhu.md)
 - [GitHub 建库与配置清单](docs/github-setup.md)
