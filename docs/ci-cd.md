@@ -36,6 +36,16 @@ pnpm build
 
 使用 GitHub Dependency Review 阻止高危依赖变更。
 
+### Dependabot
+
+依赖更新采用低噪声策略：
+
+- 每月检查一次。
+- Maven、npm、GitHub Actions 各自最多一个开放 PR。
+- 同一生态的 minor/patch 更新合并为一个分组 PR。
+- major 更新不自动创建 PR，由负责人按发布说明单独建任务。
+- 安全漏洞告警和私有漏洞报告保持启用。
+
 ## 2. 启用顺序
 
 1. 先合并包含 Workflow 的 PR。
