@@ -1,0 +1,40 @@
+# T20 浏览器验收、故障演练与答辩操作
+
+以下步骤仅使用本地 T24 合成数据。每次只暂停一个依赖，完成恢复与对账后再开始下一个场景。
+
+## 浏览器验收
+
+- 已安装依赖后用 `pnpm exec playwright install chromium` 准备浏览器。
+- 在一个终端运行 `pnpm dev:student`。另一个终端运行 `pnpm exec playwright test`，用受控 HTTP 响应测试故障反馈、刷新令牌、重复点击、整数精度和窄屏课表。
+- 用全新的演示数据卷运行 `pnpm demo:up`，然后运行 `python scripts/full-stack-smoke.py --seed-e2e`，初始化一个可选教学班和一个满额班。设置 `$env:E2E_MODE = "demo"` 后运行 `pnpm exec playwright test`。用例经网关使用真实 API，会修改合成学期的教学班容量并发布新的课表版本。学生场景覆盖满额、候补加入和取消、实时选课、退课、原请求状态及课表变化。用 `E2E_BASE_URL` 覆盖网关地址。完整 smoke 仍可在独立的干净演示环境用 `pnpm demo:smoke` 执行。
+- 首次志愿需要启用首次选课服务和资格快照。为合成学生准备开放轮次后设置 `E2E_FIRST_ROUND_ID` 与 `E2E_FIRST_ROUND_CLASS_ID`，浏览器会提交志愿并读取待发布结果。批次发布和复核请按 [首次录取与发布](first-round-allocation.md) 操作。
+- 浏览器测试与 Redis、Kafka、MySQL 故障演练应分别记录证据。
+
+## 故障注入
+
+在干净的本地 T24 环境运行 `pnpm demo:up`，再运行 `python scripts/full-stack-smoke.py --fault-drills`。脚本先确认合成学生已选中课程，随后逐个停止和恢复依赖。Kafka 恢复后用原幂等键重放退课，再验证 MySQL 恢复后的培养方案和服务重启后的同一退课请求。终端输出可见响应、追踪号和恢复后的合成请求号。GitHub 上为 T20 PR 添加 `run-full-stack-smoke` 可以执行同一套脚本。浏览器用例可通过 `run-browser-e2e` 单独运行。
+
+```powershell
+function Invoke-DemoCompose {
+    docker compose --env-file .env.full-stack.example -f infra/compose/docker-compose.full.yml @args
+}
+Invoke-DemoCompose ps
+```
+
+| 场景 | 操作 | 观察与恢复 |
+| --- | --- | --- |
+| Redis 不可用 | `Invoke-DemoCompose stop redis`，提交新实时请求 | 记录错误码、追踪号与原请求状态。用 `Invoke-DemoCompose start redis` 恢复，使用同一幂等键重试原操作。 |
+| Kafka 不可用 | `Invoke-DemoCompose stop kafka`，提交新实时请求 | 记录暂不可用、处理中等实际状态。如已获得请求号，恢复 Kafka 后优先查原请求并核对状态是否推进。 |
+| MySQL 不可用 | `Invoke-DemoCompose stop mysql`，查询培养方案和选课状态 | 记录页面实际响应。恢复 MySQL 后等待健康检查，核对请求状态、课表和班级容量。 |
+| 服务重启 | `Invoke-DemoCompose restart enrollment-service` | 保留已记录的请求编号。恢复后读取同一请求并核对落库结果。 |
+
+依赖恢复后，若应用仍不健康，先记录状态，再重启受影响的应用。`demo:smoke` 会重建 Redis 演示快照，故障演练尚在跟踪原请求时先保留现场。记录提交 SHA、场景、失败和恢复时间、HTTP 或页面状态、合成请求编号及最终业务结果。
+
+## 答辩操作顺序
+
+1. 管理员查看合成培养方案、先修规则和教学班版本，检查并发布测试学期排课。
+2. 学生查询培养方案与课程安排。已准备首次批次时展示志愿和录取结果，再演示实时选课、候补及退课。
+3. 区分受理、确认、拒绝和待对账，核对周课表与班级容量。
+4. 展示一项故障的页面反馈、恢复动作和恢复后原请求的最终状态。
+
+当前文档提供可执行步骤。实际全栈通过记录需由运行结果补充，禁止把浏览器拦截的 HTTP 响应计作真实故障演练证据。

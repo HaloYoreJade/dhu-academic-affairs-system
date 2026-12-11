@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import json
@@ -11,10 +12,11 @@ import re
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -100,6 +102,18 @@ COMPOSE = [
 ]
 
 
+class DemoHttpError(RuntimeError):
+    def __init__(self, method: str, url: str, status: int, detail: str) -> None:
+        self.status = status
+        try:
+            envelope = json.loads(detail)
+        except json.JSONDecodeError:
+            envelope = {}
+        self.code = envelope.get("code") if isinstance(envelope, dict) else None
+        self.trace = envelope.get("traceId") if isinstance(envelope, dict) else None
+        super().__init__(f"{method} {url} failed with HTTP {status}, code={self.code}, trace={self.trace}")
+
+
 def request(
     method: str,
     url: str,
@@ -130,11 +144,9 @@ def request(
             raw = response.read()
     except HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(
-            f"{method} {url} failed with HTTP {error.code}: {detail}"
-        ) from error
-    except URLError as error:
-        raise RuntimeError(f"{method} {url} failed: {error.reason}") from error
+        raise DemoHttpError(method, url, error.code, detail) from error
+    except (TimeoutError, URLError) as error:
+        raise RuntimeError(f"{method} {url} could not complete: {error}") from error
     if not expect_json:
         return raw
     envelope = json.loads(raw)
@@ -324,7 +336,116 @@ def compose_exec(args: list[str], stdin: str) -> None:
         )
 
 
+def compose_service(*args: str) -> None:
+    subprocess.run([*COMPOSE, *args], cwd=ROOT, check=True, timeout=150)
+
+
+@contextmanager
+def stopped(service: str):
+    compose_service("stop", service)
+    try:
+        yield
+    finally:
+        compose_service("start", "--wait", "--wait-timeout", "120", service)
+
+
+def expect_unavailable(scenario: str, action: Callable[[], Any], accepted_statuses: set[int],
+                       *, allow_timeout: bool = False) -> None:
+    try:
+        action()
+    except DemoHttpError as error:
+        if error.status not in accepted_statuses:
+            raise
+        print(f"{scenario}: HTTP {error.status}, code={error.code}, trace={error.trace}")
+    except RuntimeError as error:
+        if not allow_timeout or not isinstance(error.__cause__, (TimeoutError, URLError)):
+            raise
+        print(f"{scenario}: 请求超时或连接中断")
+    else:
+        raise RuntimeError(f"{scenario}: expected an unavailable response")
+
+
+def read_after_recovery(action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    for attempt in range(10):
+        try:
+            return action()
+        except RuntimeError as error:
+            if isinstance(error, DemoHttpError):
+                if error.status not in {500, 502, 503, 504}:
+                    raise
+            elif not isinstance(error.__cause__, (TimeoutError, URLError)):
+                raise
+            if attempt == 9:
+                raise
+            time.sleep(2)
+    raise AssertionError("Recovery retry loop ended without a response")
+
+
+def wait_confirmed(token: str, request_id: str) -> dict[str, Any]:
+    for _ in range(30):
+        receipt = api("GET", f"/api/v1/enrollment/requests/{request_id}", token=token)["data"]
+        if receipt["status"] == "CONFIRMED":
+            return receipt
+        if receipt["status"] in {"REJECTED", "NEED_RECONCILE"}:
+            raise RuntimeError(f"Unexpected realtime status for {request_id}: {receipt['status']}")
+        time.sleep(1)
+    raise RuntimeError(f"Realtime request {request_id} did not confirm")
+
+
+def drill_recovery(student_token: str, teaching_class_id: int, request_id: str) -> None:
+    receipt = wait_confirmed(student_token, request_id)
+    enrollment_id = receipt["enrollmentId"]
+    withdrawal_key = f"demo-fault-withdraw-{time.time_ns()}"
+
+    def withdraw() -> dict[str, Any]:
+        return api("POST", "/api/v1/enrollment/withdrawals", token=student_token,
+                   body={"roundId": ROUND_ID, "enrollmentId": enrollment_id},
+                   headers={"Idempotency-Key": withdrawal_key})["data"]
+
+    with stopped("redis"):
+        expect_unavailable("Redis 停止时提交退课", withdraw, {503})
+        wait_confirmed(student_token, request_id)
+        print(f"Redis 停止时原选课仍可读取 CONFIRMED: {request_id}")
+    wait_confirmed(student_token, request_id)
+
+    with stopped("kafka"):
+        expect_unavailable("Kafka 停止时提交退课", withdraw, {503, 504}, allow_timeout=True)
+    withdrawal_id = read_after_recovery(withdraw)["requestId"]
+    wait_confirmed(student_token, withdrawal_id)
+    if withdraw()["requestId"] != withdrawal_id:
+        raise RuntimeError("Kafka 恢复后同一幂等键返回了不同请求号")
+    print(f"Kafka 恢复后原退课请求确认: {withdrawal_id}")
+
+    def curriculum() -> dict[str, Any]:
+        return api("GET", "/api/v1/curriculum/me", token=student_token)["data"]
+
+    with stopped("mysql"):
+        expect_unavailable("MySQL 停止时查询培养方案", curriculum, {500, 502, 503, 504}, allow_timeout=True)
+    if read_after_recovery(curriculum)["version"]["planVersion"] != CURRICULUM_VERSION:
+        raise RuntimeError("MySQL 恢复后未返回同一培养方案版本")
+    print(f"MySQL 恢复后返回已发布培养方案: {CURRICULUM_VERSION}")
+
+    compose_service("restart", "enrollment-service")
+    wait_url(f"{BASE_URL}/api/v1/enrollment/ping")
+    wait_confirmed(student_token, withdrawal_id)
+    timetable = api(
+        "GET", f"/api/v1/timetables/me?{urlencode({'termCode': TERM_CODE, 'week': 1})}", token=student_token,
+    )["data"]
+    if any(int(lesson["teachingClassId"]) == teaching_class_id for lesson in timetable["lessons"]):
+        raise RuntimeError("服务重启后退课仍显示在个人课表")
+    print(f"选课服务重启后可查询原退课，个人课表已更新: {withdrawal_id}")
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--seed-e2e", action="store_true", help="Prepare disposable data for browser write tests")
+    mode.add_argument("--fault-drills", action="store_true", help="Stop and recover services on a local disposable demo")
+    args = parser.parse_args()
+    seed_only = args.seed_e2e
+    if args.fault_drills and (urlsplit(BASE_URL).hostname not in {"localhost", "127.0.0.1", "::1"}
+            or (ROOT / COMPOSE_FILE).resolve() != ROOT / "infra/compose/docker-compose.full.yml"):
+        parser.error("--fault-drills requires the local demo gateway and the repository demo Compose file")
     print("Waiting for the full-stack edge...")
     wait_url(f"{BASE_URL}/healthz")
     wait_url(f"{BASE_URL}/")
@@ -389,6 +510,21 @@ def main() -> int:
         body={"kind": "STUDENT", "code": STUDENT_CODE},
     )
 
+    classes = [{
+        "selectionNo": "000001",
+        "classNo": "01",
+        "capacity": 10,
+        "appliedCount": 0,
+        "enrolledCount": 0,
+        "majorPriority": "Software Engineering first",
+        "teacherCodes": [TEACHER_CODE],
+        "majorCodes": [MAJOR_CODE],
+        "meetings": [],
+        "sourceLocation": None,
+    }]
+    if seed_only:
+        classes.append({**classes[0], "selectionNo": "000002", "classNo": "02", "capacity": 0})
+
     teaching_task = api(
         "POST",
         "/api/v1/admin/academic/teaching/tasks",
@@ -399,23 +535,11 @@ def main() -> int:
             "courseName": COURSE_NAME,
             "departmentCode": DEPARTMENT_CODE,
             "source": None,
-            "classes": [
-                {
-                    "selectionNo": "000001",
-                    "classNo": "01",
-                    "capacity": 10,
-                    "appliedCount": 0,
-                    "enrolledCount": 0,
-                    "majorPriority": "Software Engineering first",
-                    "teacherCodes": [TEACHER_CODE],
-                    "majorCodes": [MAJOR_CODE],
-                    "meetings": [],
-                    "sourceLocation": None,
-                }
-            ],
+            "classes": classes,
         },
     )
-    teaching_class_id = int(teaching_task["data"]["draft"]["classes"][0]["id"])
+    class_ids = {item["section"]["classNo"]: int(item["id"]) for item in teaching_task["data"]["draft"]["classes"]}
+    teaching_class_id = class_ids["01"]
     verify_curriculum(admin_token, student_token, term_id, teaching_class_id, student_id)
 
     api(
@@ -495,6 +619,17 @@ INSERT INTO rt_permission (student_id, class_id, can_register, can_withdraw)
 VALUES ('{STUDENT_USERNAME}', {teaching_class_id}, TRUE, TRUE)
 ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(can_withdraw);
 """
+    if seed_only:
+        full_class_id = class_ids["02"]
+        sql += f"""
+DELETE FROM rt_waitlist WHERE class_id={full_class_id};
+INSERT INTO rt_class (class_id, round_id, capacity, occupied, credit_cost)
+VALUES ({full_class_id}, {ROUND_ID}, 0, 0, 300)
+ON DUPLICATE KEY UPDATE round_id=VALUES(round_id), capacity=0, occupied=0, credit_cost=300;
+INSERT INTO rt_permission (student_id, class_id, can_register, can_withdraw)
+VALUES ('{STUDENT_USERNAME}', {full_class_id}, TRUE, TRUE)
+ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(can_withdraw);
+"""
     compose_exec(
         [
             "mysql",
@@ -508,6 +643,14 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
     snapshot_version = f"demo-{int(time.time())}"
     snapshot_prefix = f"dhu:rt:v:{snapshot_version}:"
     empty_hash = "0" * 64
+    extra_commands = []
+    if seed_only:
+        extra_commands = [
+            f"SADD {snapshot_prefix}classes:{ROUND_ID} {full_class_id}",
+            f"HSET {snapshot_prefix}class:{full_class_id} cost 300 tokens DEMO-FULL-CLASS",
+            f"HSET {snapshot_prefix}available {full_class_id} 0",
+            f"HSET {snapshot_prefix}allow:{full_class_id} {STUDENT_USERNAME} RW",
+        ]
     redis_commands = "\n".join(
         [
             f"HSET {snapshot_prefix}manifest term {TERM_CODE} "
@@ -521,6 +664,7 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
             f"HSET {snapshot_prefix}available {teaching_class_id} 10",
             f"HSET {snapshot_prefix}student:{STUDENT_USERNAME} used 0 max 6000",
             f"HSET {snapshot_prefix}allow:{teaching_class_id} {STUDENT_USERNAME} RW",
+            *extra_commands,
             f"SET {snapshot_prefix}ready 1",
             f"SET dhu:rt:active {snapshot_version}",
             "DEL dhu:rt:admissions-paused",
@@ -528,6 +672,10 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
         ]
     )
     compose_exec(["redis", "redis-cli"], redis_commands)
+
+    if seed_only:
+        print("Synthetic browser fixtures ready. Complete enrollment through the student UI.")
+        return 0
 
     idempotency_key = f"demo-register-{int(time.time())}"
     registration = api(
@@ -538,21 +686,7 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
         headers={"Idempotency-Key": idempotency_key},
     )
     request_id = str(registration["data"]["requestId"])
-    status = ""
-    for _ in range(30):
-        current = api(
-            "GET",
-            f"/api/v1/enrollment/requests/{request_id}",
-            token=student_token,
-        )
-        status = str(current["data"]["status"])
-        if status == "CONFIRMED":
-            break
-        if status in {"REJECTED", "NEED_RECONCILE"}:
-            raise RuntimeError(f"Unexpected realtime status: {status}")
-        time.sleep(1)
-    if status != "CONFIRMED":
-        raise RuntimeError(f"Realtime enrollment did not confirm: {status}")
+    wait_confirmed(student_token, request_id)
 
     timetable = api(
         "GET",
@@ -588,6 +722,9 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
     if health.get("database") != "ok":
         raise RuntimeError(f"Grafana health is not ready: {health}")
 
+    if args.fault_drills:
+        drill_recovery(student_token, teaching_class_id, request_id)
+
     print("Full-stack synthetic demo passed.")
     print(f"Student: {BASE_URL}/")
     print(f"Admin:   {BASE_URL}/admin/")
@@ -599,6 +736,6 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (KeyError, ValueError, RuntimeError) as error:
+    except (KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Full-stack smoke failed: {error}", file=sys.stderr)
         raise SystemExit(1) from error
