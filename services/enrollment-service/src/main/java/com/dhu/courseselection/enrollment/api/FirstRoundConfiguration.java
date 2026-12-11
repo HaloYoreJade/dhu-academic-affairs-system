@@ -63,6 +63,7 @@ class FirstRoundConfiguration {
         if (firstRound) {
             routes.add(FirstRoundSubmissionController.PATH);
             routes.add(FirstRoundSubmissionController.PATH + "/**");
+            routes.add("/api/v1/enrollment/first-rounds");
             routes.add("/api/v1/enrollment/first-rounds/**");
             routes.add("/api/v1/admin/enrollment/first-rounds/**");
         }

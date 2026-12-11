@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
 import { errorMessage, RequestError } from "./api";
 import { useSession } from "./session";
 import { validId } from "./firstRound";
@@ -8,7 +9,17 @@ const props = defineProps<{ mode: "first" | "realtime" }>();
 const root = "/api/v1/enrollment";
 const session = useSession();
 const round = ref("");
-const classId = ref("");
+const route = useRoute();
+const selectedClass = route.query.teachingClassId;
+const inputTerm = route.query.termCode;
+const termCode = ref(typeof inputTerm === "string" ? inputTerm : "");
+interface Term { id: number | bigint; code: string; name: string }
+interface RoundOption { id: number | bigint; opensAt: string; closesAt: string }
+const terms = ref<Term[]>([]);
+const rounds = ref<RoundOption[]>([]);
+const roundError = ref("");
+const loadingRounds = ref(false);
+const classId = ref(typeof selectedClass === "string" && validId(selectedClass) ? selectedClass : "");
 const enrollment = ref("");
 const requestId = ref("");
 const busy = ref(false);
@@ -41,6 +52,26 @@ async function run(action: () => Promise<void>) {
     error.value = errorMessage(failure);
   } finally { busy.value = false; }
 }
+async function loadRounds() {
+  if (loadingRounds.value || props.mode !== "first" || !session.has("enrollment:read")) return;
+  loadingRounds.value = true;
+  roundError.value = "";
+  rounds.value = [];
+  try {
+    if (!terms.value.length) terms.value = (await session.api<Term[]>("/api/v1/terms")).data;
+    termCode.value ||= terms.value[0]?.code ?? "";
+    const term = terms.value.find(item => item.code === termCode.value);
+    if (!term) return;
+    const query = new URLSearchParams({ termId: String(term.id), limit: "100" });
+    rounds.value = (await session.api<RoundOption[]>(root + "/first-rounds?" + query)).data;
+    if (rounds.value.some(item => String(item.id) === round.value)) return;
+    round.value = "";
+  } catch (failure) {
+    roundError.value = errorMessage(failure);
+  } finally { loadingRounds.value = false; }
+}
+onMounted(loadRounds);
+
 function positive(value: string, label: string) {
   if (!validId(value)) throw new Error("请输入有效的" + label + "。");
   return BigInt(value);
@@ -119,6 +150,26 @@ function membership() {
 <template>
   <section class="panel">
     <h2>{{ props.mode === "first" ? "第一次选课志愿" : "实时选课与候补" }}</h2>
+    <template v-if="props.mode === 'first'">
+      <div v-if="terms.length" class="fields">
+        <label>学期
+          <select v-model="termCode" :disabled="busy || loadingRounds" @change="round = ''; loadRounds()">
+            <option v-for="term in terms" :key="term.code" :value="term.code">{{ term.name }}</option>
+          </select>
+        </label>
+        <label v-if="rounds.length">已配置轮次
+          <select v-model="round" :disabled="busy || loadingRounds">
+            <option value="">请选择轮次</option>
+            <option v-for="item in rounds" :key="String(item.id)" :value="String(item.id)">
+              {{ item.id }} · {{ new Date(item.opensAt).toLocaleDateString() }} 至 {{ new Date(item.closesAt).toLocaleDateString() }}
+            </option>
+          </select>
+        </label>
+      </div>
+      <p v-if="loadingRounds" role="status">正在读取轮次…</p>
+      <p v-else-if="roundError" role="alert">{{ roundError }}<button :disabled="busy" @click="loadRounds">重新查询轮次</button></p>
+      <p v-else-if="terms.length && !rounds.length">当前学期没有已配置的首次选课轮次。</p>
+    </template>
     <div class="fields">
       <label>轮次编号<input v-model.trim="round" inputmode="numeric" :disabled="busy"></label>
       <label>教学班编号<input v-model.trim="classId" inputmode="numeric" :disabled="busy"></label>
