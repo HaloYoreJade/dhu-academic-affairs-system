@@ -122,8 +122,16 @@ jobs:
           up -d --wait --wait-timeout 300
 
       - name: Run synthetic end-to-end smoke
-        if: "!contains(github.event.pull_request.labels.*.name, 'run-browser-e2e')"
+        if: >-
+          !contains(github.event.pull_request.labels.*.name, 'run-browser-e2e') &&
+          !contains(github.event.pull_request.labels.*.name, 'run-full-stack-smoke')
         run: python3 scripts/full-stack-smoke.py
+
+      - name: Run smoke and dependency recovery drills
+        if: >-
+          !contains(github.event.pull_request.labels.*.name, 'run-browser-e2e') &&
+          contains(github.event.pull_request.labels.*.name, 'run-full-stack-smoke')
+        run: python3 scripts/full-stack-smoke.py --fault-drills
 
       - name: Set up pnpm for browser tests
         if: contains(github.event.pull_request.labels.*.name, 'run-browser-e2e')

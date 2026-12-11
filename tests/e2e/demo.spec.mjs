@@ -59,7 +59,8 @@ async function chooseSection(page, selectionNo) {
   await page.getByRole("button", { name: "Enterprise Java Practice" }).click();
   await page.getByRole("listitem").filter({ hasText: selectionNo })
     .getByRole("link", { name: "前往实时选课" }).click();
-  await page.getByLabel("轮次编号").fill("1");
+  await page.getByLabel("已配置轮次").selectOption("1");
+  await expect(page.getByLabel("轮次编号")).toHaveValue("1");
 }
 
 async function awaitConfirmation(page) {

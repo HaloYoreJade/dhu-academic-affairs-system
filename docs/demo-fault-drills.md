@@ -12,6 +12,8 @@
 
 ## 故障注入
 
+在干净的本地 T24 环境运行 `pnpm demo:up`，再运行 `python scripts/full-stack-smoke.py --fault-drills`。脚本先确认合成学生已选中课程，随后逐个停止和恢复依赖。Kafka 恢复后用原幂等键重放退课，再验证 MySQL 恢复后的培养方案和服务重启后的同一退课请求。终端输出可见响应、追踪号和恢复后的合成请求号。GitHub 上为 T20 PR 添加 `run-full-stack-smoke` 可以执行同一套脚本。浏览器用例可通过 `run-browser-e2e` 单独运行。
+
 ```powershell
 function Invoke-DemoCompose {
     docker compose --env-file .env.full-stack.example -f infra/compose/docker-compose.full.yml @args
