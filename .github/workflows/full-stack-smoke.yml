@@ -21,6 +21,8 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "scripts/full-stack-smoke.py"
+      - "playwright.config.mjs"
+      - "tests/e2e/**"
       - "services/**"
       - ".github/workflows/full-stack-smoke.yml"
   push:
@@ -39,6 +41,8 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "scripts/full-stack-smoke.py"
+      - "playwright.config.mjs"
+      - "tests/e2e/**"
       - "services/**"
       - ".github/workflows/full-stack-smoke.yml"
 
@@ -74,7 +78,8 @@ jobs:
     name: Empty database full-stack demo
     if: >-
       github.event_name != 'pull_request' ||
-      contains(github.event.pull_request.labels.*.name, 'run-full-stack-smoke')
+      contains(github.event.pull_request.labels.*.name, 'run-full-stack-smoke') ||
+      contains(github.event.pull_request.labels.*.name, 'run-browser-e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -117,7 +122,29 @@ jobs:
           up -d --wait --wait-timeout 300
 
       - name: Run synthetic end-to-end smoke
+        if: "!contains(github.event.pull_request.labels.*.name, 'run-browser-e2e')"
         run: python3 scripts/full-stack-smoke.py
+
+      - name: Set up pnpm for browser tests
+        if: contains(github.event.pull_request.labels.*.name, 'run-browser-e2e')
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node for browser tests
+        if: contains(github.event.pull_request.labels.*.name, 'run-browser-e2e')
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Seed and verify the demo through Playwright
+        if: contains(github.event.pull_request.labels.*.name, 'run-browser-e2e')
+        env:
+          E2E_MODE: demo
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          python3 scripts/full-stack-smoke.py --seed-e2e
+          pnpm exec playwright test
 
       - name: Verify Prometheus targets
         shell: bash

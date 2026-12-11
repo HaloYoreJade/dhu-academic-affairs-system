@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import json
@@ -325,6 +326,9 @@ def compose_exec(args: list[str], stdin: str) -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seed-e2e", action="store_true", help="Prepare disposable data for browser write tests")
+    seed_only = parser.parse_args().seed_e2e
     print("Waiting for the full-stack edge...")
     wait_url(f"{BASE_URL}/healthz")
     wait_url(f"{BASE_URL}/")
@@ -389,6 +393,21 @@ def main() -> int:
         body={"kind": "STUDENT", "code": STUDENT_CODE},
     )
 
+    classes = [{
+        "selectionNo": "000001",
+        "classNo": "01",
+        "capacity": 10,
+        "appliedCount": 0,
+        "enrolledCount": 0,
+        "majorPriority": "Software Engineering first",
+        "teacherCodes": [TEACHER_CODE],
+        "majorCodes": [MAJOR_CODE],
+        "meetings": [],
+        "sourceLocation": None,
+    }]
+    if seed_only:
+        classes.append({**classes[0], "selectionNo": "000002", "classNo": "02", "capacity": 0})
+
     teaching_task = api(
         "POST",
         "/api/v1/admin/academic/teaching/tasks",
@@ -399,23 +418,11 @@ def main() -> int:
             "courseName": COURSE_NAME,
             "departmentCode": DEPARTMENT_CODE,
             "source": None,
-            "classes": [
-                {
-                    "selectionNo": "000001",
-                    "classNo": "01",
-                    "capacity": 10,
-                    "appliedCount": 0,
-                    "enrolledCount": 0,
-                    "majorPriority": "Software Engineering first",
-                    "teacherCodes": [TEACHER_CODE],
-                    "majorCodes": [MAJOR_CODE],
-                    "meetings": [],
-                    "sourceLocation": None,
-                }
-            ],
+            "classes": classes,
         },
     )
-    teaching_class_id = int(teaching_task["data"]["draft"]["classes"][0]["id"])
+    class_ids = {item["section"]["classNo"]: int(item["id"]) for item in teaching_task["data"]["draft"]["classes"]}
+    teaching_class_id = class_ids["01"]
     verify_curriculum(admin_token, student_token, term_id, teaching_class_id, student_id)
 
     api(
@@ -495,6 +502,17 @@ INSERT INTO rt_permission (student_id, class_id, can_register, can_withdraw)
 VALUES ('{STUDENT_USERNAME}', {teaching_class_id}, TRUE, TRUE)
 ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(can_withdraw);
 """
+    if seed_only:
+        full_class_id = class_ids["02"]
+        sql += f"""
+DELETE FROM rt_waitlist WHERE class_id={full_class_id};
+INSERT INTO rt_class (class_id, round_id, capacity, occupied, credit_cost)
+VALUES ({full_class_id}, {ROUND_ID}, 0, 0, 300)
+ON DUPLICATE KEY UPDATE round_id=VALUES(round_id), capacity=0, occupied=0, credit_cost=300;
+INSERT INTO rt_permission (student_id, class_id, can_register, can_withdraw)
+VALUES ('{STUDENT_USERNAME}', {full_class_id}, TRUE, TRUE)
+ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(can_withdraw);
+"""
     compose_exec(
         [
             "mysql",
@@ -508,6 +526,14 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
     snapshot_version = f"demo-{int(time.time())}"
     snapshot_prefix = f"dhu:rt:v:{snapshot_version}:"
     empty_hash = "0" * 64
+    extra_commands = []
+    if seed_only:
+        extra_commands = [
+            f"SADD {snapshot_prefix}classes:{ROUND_ID} {full_class_id}",
+            f"HSET {snapshot_prefix}class:{full_class_id} cost 300 tokens DEMO-FULL-CLASS",
+            f"HSET {snapshot_prefix}available {full_class_id} 0",
+            f"HSET {snapshot_prefix}allow:{full_class_id} {STUDENT_USERNAME} RW",
+        ]
     redis_commands = "\n".join(
         [
             f"HSET {snapshot_prefix}manifest term {TERM_CODE} "
@@ -520,6 +546,7 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
             f"HSET {snapshot_prefix}available {teaching_class_id} 10",
             f"HSET {snapshot_prefix}student:{STUDENT_USERNAME} used 0 max 6000",
             f"HSET {snapshot_prefix}allow:{teaching_class_id} {STUDENT_USERNAME} RW",
+            *extra_commands,
             f"SET {snapshot_prefix}ready 1",
             f"SET dhu:rt:active {snapshot_version}",
             "DEL dhu:rt:admissions-paused",
@@ -527,6 +554,10 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
         ]
     )
     compose_exec(["redis", "redis-cli"], redis_commands)
+
+    if seed_only:
+        print("Synthetic browser fixtures ready. Complete enrollment through the student UI.")
+        return 0
 
     idempotency_key = f"demo-register-{int(time.time())}"
     registration = api(

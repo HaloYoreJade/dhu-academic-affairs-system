@@ -67,13 +67,11 @@ pnpm demo:smoke
 - Prometheus 的两个 application target 为 `up`。
 - Grafana `/api/health` 返回数据库正常。
 
-## 6. 手工查看
+## 6. 页面验收与答辩
 
-学生端当前页面只覆盖第一次志愿提交，第二次选课和课表可通过 Swagger 或 smoke 脚本演示。后续 D 的 T18 页面接入后，应把同样的业务数据用于页面验收。
-
-学生可以在 Swagger 中调用 `GET /api/v1/curriculum/me` 查看自己的已发布培养方案。管理员可以调用 `GET /api/v1/admin/academic/enrollment/terms/{termId}/teaching-classes/{teachingClassId}` 查看选课侧可读取的先修规则。
-
-教务端当前可查看基础数据。课程、教学任务和排课 API 已可用，但完整管理页面仍属于 T19。
+1. 用管理员进入培养方案与先修、教学任务和排课发布。选择合成学期，检查草稿并核对已发布周课表。
+2. 用学生账号进入开课查询，将教学班带入选课，再打开培养方案和个人课表。实时选退课后用原请求编号查询最终状态。
+3. 首次志愿演示需要配置合成轮次和资格；浏览器验收使用干净的环境和专用合成班次。准备、命令、故障恢复步骤见 [T20 演练手册](demo-fault-drills.md)。
 
 ## 7. 数据边界
 
