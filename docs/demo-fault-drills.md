@@ -41,6 +41,8 @@ Invoke-DemoCompose ps
 
 2026 年 12 月 12 日，GitHub Actions 在两套独立的 Compose 环境分别执行浏览器测试及停服恢复。验证分支的 [全栈运行记录](https://github.com/HaloYoreJade/dhu-academic-affairs-system/actions/runs/48928474927) 显示真实全栈 Playwright 5 项、受控浏览器用例 8 项及后端集成测试 64 项通过。管理员通过浏览器预览并发布了培养方案和学期排课。学生通过浏览器核对了抽签发布前后的首次志愿状态，完成了满额班候补和实时选退课。教师账号通过浏览器建立并绑定合成教师档案后，查询了连续两周的授课安排。教务导入用例通过重复课程检查、差异预览、来源版本查询和更正批次保存。桌面与窄屏用例检查了学生课表和教务周课表的横向溢出。
 
+课程目录回滚加入后，真实 MySQL 环境的 Playwright 用例确认了取消与确认回滚、恢复上一有效批次、查询已回滚批次和 390 像素宽布局。该次运行通过 5 项全栈浏览器测试、8 项受控浏览器测试和 69 项后端集成测试，其中 5 项覆盖目录接口。Redis、Kafka、MySQL 和选课服务重启演练均通过。[回滚验收记录](https://github.com/HaloYoreJade/dhu-academic-affairs-system/actions/runs/48933397510)
+
 | 场景 | 停止后观测 | 恢复验证 |
 | --- | --- | --- |
 | Redis | 退课 HTTP 503，原选课仍为 `CONFIRMED` | 原请求可继续查询 |

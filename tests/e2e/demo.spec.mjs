@@ -217,6 +217,34 @@ test("creates a teacher through the admin UI and reads the teacher timetable", a
   await page.getByRole("button", { name: "下一周" }).click();
   await expect(page.getByText(/第 2 周.*发布版/)).toBeVisible();
   await expect(page.getByText("Enterprise Java Practice", { exact: true })).toHaveCount(2);
+  const adjustments = page.getByRole("region", { name: "本周课表调整" });
+  await expect(adjustments).toHaveCount(0);
+
+  const termCode = "DEMO-2027-SPRING";
+  const draftPath = "/api/v1/admin/schedule/" + termCode + "/draft";
+  const draftResponse = await request.get(draftPath, { headers });
+  expect(draftResponse.ok()).toBe(true);
+  const { revision, plan } = (await draftResponse.json()).data;
+  const meeting = plan.classes[0].meetings[0];
+  const originalRoom = plan.rooms.find(room => room.code === meeting.roomCode);
+  plan.rooms.push({ ...originalRoom, code: "DEMO-ROOM-RESCHEDULED" });
+  meeting.roomCode = "DEMO-ROOM-RESCHEDULED";
+  const saved = await request.put(draftPath, { headers, data: { baseRevision: revision, plan } });
+  expect(saved.ok()).toBe(true);
+  const changed = (await saved.json()).data;
+  const published = await request.post("/api/v1/admin/schedule/publish", {
+    headers, data: { termCode, revision: changed.revision }
+  });
+  expect(published.ok()).toBe(true);
+
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(adjustments.getByRole("heading", { name: "调整后的安排" })).toBeVisible();
+  await expect(adjustments.getByRole("heading", { name: "上一版本的原安排" })).toBeVisible();
+  await expect(adjustments.getByRole("listitem")).toHaveCount(2);
+  await expect(adjustments.getByRole("listitem").first()).toContainText("DEMO-ROOM-RESCHEDULED");
+  await expect(adjustments.getByRole("listitem").last()).toContainText(originalRoom.code);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 function catalogBody(courses) {
