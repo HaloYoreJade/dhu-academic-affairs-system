@@ -118,7 +118,8 @@ test("submits a first-round intent and queries its results in the live stack", a
   test.skip(!roundId || !classId, "Supply an open first-round window and an eligible synthetic section.");
   await login(page, "STUDENT");
   await page.getByRole("link", { name: /第一次/ }).click();
-  await page.getByLabel("轮次编号").fill(roundId);
+  await page.getByLabel("已配置轮次").selectOption(roundId);
+  await expect(page.getByLabel("轮次编号")).toHaveValue(roundId);
   await page.getByLabel("教学班编号").fill(classId);
   await page.getByRole("button", { name: "提交志愿" }).click();
   await expect(page.getByText("志愿已提交，等待结果发布")).toBeVisible();

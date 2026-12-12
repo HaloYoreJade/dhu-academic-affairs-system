@@ -1,4 +1,8 @@
 spring:
+  data:
+    redis:
+      connect-timeout: ${ENROLLMENT_REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${ENROLLMENT_REDIS_TIMEOUT:3s}
   kafka:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
