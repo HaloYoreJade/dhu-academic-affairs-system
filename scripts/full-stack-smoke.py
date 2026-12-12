@@ -347,7 +347,7 @@ def seed_first_round(admin_token: str, term_id: int, class_id: int, student_id: 
     round_id, rule_version = 101, 1
     now = datetime.now(timezone.utc)
     opens = int(now.timestamp() * 1000) + 30_000
-    closes = opens + 900_000
+    closes = opens + 45_000
     snapshot = {
         "roundId": round_id, "termId": term_id, "ruleVersion": rule_version,
         "capturedAt": now.isoformat(), "catalogComplete": True,

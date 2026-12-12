@@ -1,15 +1,23 @@
 import { test, expect } from "@playwright/test";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { loadEnvFile } from "node:process";
 
 loadEnvFile(process.env.COMPOSE_ENV_FILE || ".env.full-stack.example");
 
-async function login(page, type) {
+async function login(page, type, credentials) {
   const admin = type === "ADMIN";
   await page.goto(admin ? "/admin/" : "/");
-  await page.getByLabel(admin ? "管理员账号" : "账号", { exact: true }).fill(process.env[`DEMO_${type}_USERNAME`]);
-  await page.getByLabel("密码", { exact: true }).fill(process.env[`DEMO_${type}_PASSWORD`]);
+  await page.getByLabel(admin ? "管理员账号" : "账号", { exact: true }).fill(credentials?.username ?? process.env[`DEMO_${type}_USERNAME`]);
+  await page.getByLabel("密码", { exact: true }).fill(credentials?.password ?? process.env[`DEMO_${type}_PASSWORD`]);
   await page.getByRole("button", { name: "登录", exact: true }).click();
+}
+
+async function adminHeaders(request) {
+  const response = await request.post("/api/v1/auth/login", {
+    data: { username: process.env.DEMO_ADMIN_USERNAME, password: process.env.DEMO_ADMIN_PASSWORD }
+  });
+  expect(response.ok()).toBe(true);
+  return { Authorization: "Bearer " + (await response.json()).data.accessToken };
 }
 
 test("edits demo prerequisites and a teaching class, then checks and publishes a schedule", async ({ page }) => {
@@ -151,7 +159,8 @@ test("uses the live catalog, waitlist, registration, withdrawal and timetable as
   await expect(page.getByText("Enterprise Java Practice", { exact: true })).toHaveCount(0);
 });
 
-test("submits a first-round intent and queries its results in the live stack", async ({ page }) => {
+test("submits a first-round intent and checks the result before and after publication", async ({ page, request }) => {
+  test.setTimeout(105_000);
   const roundId = process.env.E2E_FIRST_ROUND_ID;
   const classId = process.env.E2E_FIRST_ROUND_CLASS_ID;
   test.skip(!roundId || !classId, "Supply an open first-round window and an eligible synthetic section.");
@@ -164,4 +173,97 @@ test("submits a first-round intent and queries its results in the live stack", a
   await expect(page.getByText("志愿已提交，等待结果发布")).toBeVisible();
   await page.getByRole("button", { name: "查询录取结果" }).click();
   await expect(page.getByText("录取结果尚未发布。")).toBeVisible();
+
+  const headers = await adminHeaders(request);
+  const batch = "/api/v1/admin/enrollment/first-rounds/" + roundId;
+  // Wait for the real test round to close and freeze before drawing.
+  await expect.poll(async () => {
+    const response = await request.post(batch + "/draw", { headers });
+    return response.status();
+  }, { timeout: 65_000, intervals: [1000, 2000, 3000] }).toBe(200);
+  const published = await request.post(batch + "/publish", { headers });
+  expect(published.ok()).toBe(true);
+  expect((await published.json()).data.status).toBe("PUBLISHED");
+
+  await page.getByRole("button", { name: "查询录取结果" }).click();
+  await expect(page.getByText(/教学班.*已录取/)).toBeVisible();
+});
+
+test("creates a teacher through the admin UI and reads the teacher timetable", async ({ page, request }) => {
+  const teacher = { username: "demo-teacher-timetable", password: randomBytes(24).toString("hex") };
+  await login(page, "ADMIN");
+  await page.getByRole("button", { name: "用户和角色" }).click();
+  const identity = page.getByRole("region", { name: "用户和角色" });
+  await identity.getByLabel("用户名").fill(teacher.username);
+  await identity.getByLabel("显示名称").fill("合成课表教师");
+  await identity.getByLabel("密码", { exact: true }).fill(teacher.password);
+  await identity.getByRole("checkbox", { name: "教师", exact: true }).check();
+  await identity.getByRole("button", { name: "保存用户" }).click();
+  await expect(identity.getByText("账号已保存。")).toBeVisible();
+
+  const headers = await adminHeaders(request);
+  const binding = await request.put("/api/v1/admin/schedule/accounts/" + teacher.username, {
+    headers, data: { kind: "TEACHER", code: "DEMO-TEACHER-001" }
+  });
+  expect(binding.ok()).toBe(true);
+
+  await login(page, "TEACHER", teacher);
+  await readTimetable(page);
+  await expect(page.getByRole("heading", { name: "教师课表" })).toBeVisible();
+  await expect(page.getByText("Enterprise Java Practice", { exact: true })).toHaveCount(2);
+  await page.getByRole("button", { name: "下一周" }).click();
+  await expect(page.getByText(/第 2 周.*发布版/)).toBeVisible();
+  await expect(page.getByText("Enterprise Java Practice", { exact: true })).toHaveCount(2);
+});
+
+function catalogBody(courses) {
+  const contentHash = createHash("sha256").update(JSON.stringify(courses)).digest("hex");
+  return JSON.stringify({
+    termCode: "DEMO-2027-SPRING",
+    source: {
+      sourceId: "manual-csv", sourceUrl: `urn:dhu:manual-csv:${contentHash}`, contentHash,
+      fetchedAt: "2026-12-08T00:00:00Z", parserVersion: "demo-browser-catalog", rawFileId: "demo/catalog.json"
+    },
+    courses
+  });
+}
+
+test("previews, corrects and records course imports against the live API", async ({ page }) => {
+  await login(page, "ADMIN");
+  await page.getByRole("button", { name: "导入控制台" }).click();
+  const console = page.getByRole("region", { name: "导入控制台" });
+  const course = { courseCode: "DEMO-CATALOG-001", courseName: "合成目录课程", credits: 2, department: "演示学院" };
+  const content = console.getByLabel("目录 JSON");
+  const preview = console.getByRole("button", { name: "预览差异" });
+  const save = console.getByRole("button", { name: "保存批次" });
+  const confirm = console.getByRole("checkbox", { name: "已核对差异" });
+
+  await content.fill(catalogBody([course, { ...course, sourceLocation: { table: 1, row: 2 } }]));
+  await preview.click();
+  await expect(console.getByRole("list", { name: "错误清单" })).toContainText("DUPLICATE_COURSE_CODE");
+  await expect(save).toBeDisabled();
+
+  await content.fill(catalogBody([course]));
+  await preview.click();
+  await expect(console.getByText(/新增 1 · 修改 0/)).toBeVisible();
+  await confirm.check();
+  await save.click();
+  const firstResult = console.getByRole("status").filter({ hasText: "已保存批次" });
+  await expect(firstResult).toBeVisible();
+  const batchId = (await firstResult.textContent()).match(/已保存批次 (\d+)/)[1];
+  await firstResult.getByRole("button", { name: "查看结果" }).click();
+  await expect(console.getByRole("button", { name: "回滚批次" })).toBeDisabled();
+  await expect(console.getByText(/此批次不支持回滚/)).toBeVisible();
+  await console.getByText("来源与版本", { exact: true }).click();
+  await expect(console.getByText("demo-browser-catalog", { exact: true })).toBeVisible();
+
+  await console.getByLabel(/基线批次编号/).fill(batchId);
+  await content.fill(catalogBody([{ ...course, credits: 3 }]));
+  await preview.click();
+  await expect(console.getByText(/新增 0 · 修改 1/)).toBeVisible();
+  await confirm.check();
+  await save.click();
+  await expect(console.getByRole("status").filter({ hasText: "已保存批次" })).toBeVisible();
+  await console.getByRole("button", { name: "查看结果" }).click();
+  await expect(console.getByRole("listitem").filter({ hasText: "DEMO-CATALOG-001" })).toContainText("3 学分");
 });
