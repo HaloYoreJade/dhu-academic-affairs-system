@@ -56,7 +56,13 @@ test("edits demo prerequisites and a teaching class, then checks and publishes a
   await page.getByRole("button", { name: "发布已保存草稿" }).click();
   await expect(page.getByText(/已发布课表版本/)).toBeVisible();
   await page.getByRole("button", { name: "查询周课表" }).click();
-  await expect(page.getByRole("region", { name: "发布周课表" }).getByText(/DEMO-ROOM-A/)).toBeVisible();
+  const publishedClasses = page.getByRole("region", { name: "教务周课表" })
+    .getByRole("listitem").filter({ hasText: "DEMO-ROOM-A" });
+  await expect(publishedClasses).toHaveCount(2);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 850 });
+    expect(await page.locator("body").evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
+  }
 });
 
 
