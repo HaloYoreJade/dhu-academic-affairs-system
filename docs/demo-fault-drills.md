@@ -43,6 +43,8 @@ Invoke-DemoCompose ps
 
 课程目录回滚加入后，真实 MySQL 环境的 Playwright 用例确认了取消与确认回滚、恢复上一有效批次、查询已回滚批次和 390 像素宽布局。该次运行通过 5 项全栈浏览器测试、8 项受控浏览器测试和 69 项后端集成测试，其中 5 项覆盖目录接口。Redis、Kafka、MySQL 和选课服务重启演练均通过。[回滚验收记录](https://github.com/HaloYoreJade/dhu-academic-affairs-system/actions/runs/48933397510)
 
+课表调整验收重新发布了合成教学班的教室。Playwright 在教师周课表中核对了同一周的原教室和新教室，以及 390 像素宽布局。集成测试另外核对了学生和教师读取相同调整、未关联班级看不到调整、未改动周次保持空差异。[课表调整验收](https://github.com/HaloYoreJade/dhu-academic-affairs-system/actions/runs/48978937678)
+
 | 场景 | 停止后观测 | 恢复验证 |
 | --- | --- | --- |
 | Redis | 退课 HTTP 503，原选课仍为 `CONFIRMED` | 原请求可继续查询 |
