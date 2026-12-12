@@ -39,13 +39,13 @@ Invoke-DemoCompose ps
 
 ## 实际演练记录
 
-2026 年 12 月 12 日，GitHub Actions 在独立 Compose 环境对合成学生执行停服和恢复。记录可在 [恢复演练任务](https://github.com/HaloYoreJade/dhu-academic-affairs-system/actions/runs/48916540564/job/150444829169) 查看。
+2026 年 12 月 12 日，GitHub Actions 在两套独立的 Compose 环境分别执行浏览器测试及停服恢复。验证分支的 [全栈运行记录](https://github.com/HaloYoreJade/dhu-academic-affairs-system/actions/runs/48918510259) 显示真实全栈 Playwright 3 项、受控浏览器用例 8 项及后端集成测试 64 项通过。管理员通过浏览器预览并发布了培养方案和学期排课。学生通过浏览器提交了首次志愿并查询待发布结果，完成了满额班候补和实时选退课。桌面与窄屏用例检查了学生课表和教务周课表的横向溢出。
 
 | 场景 | 停止后观测 | 恢复验证 |
 | --- | --- | --- |
 | Redis | 退课 HTTP 503，原选课仍为 `CONFIRMED` | 原请求可继续查询 |
 | Kafka | 退课 HTTP 503 | 使用原幂等键重放，返回同一请求编号，状态最终为 `CONFIRMED` |
-| MySQL | 查询培养方案收到网关 HTTP 504 | 恢复后再次返回同一已发布培养方案 |
+| MySQL | 查询培养方案收到 HTTP 500 或网关 HTTP 504 | 恢复后再次返回同一已发布培养方案 |
 | 选课服务重启 | 进程完成重启 | 仍能读取同一退课结果，个人课表已移除相应教学班 |
 
 受控 HTTP 响应的浏览器用例独立于上述实际演练。
