@@ -62,7 +62,6 @@ class StudentOfferingsIntegrationTest {
         mvc.perform(get("/api/v1/courses").param("termCode", "STUDENT-BROWSE").param("size", "101").with(student))
                 .andExpect(status().isBadRequest());
     }
-
     @Test
     void readsTheCurrentCatalogAndRestoresThePreviousCatalogAfterRollback() throws Exception {
         jdbc.sql("""
