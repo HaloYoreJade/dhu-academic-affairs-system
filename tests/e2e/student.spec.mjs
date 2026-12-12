@@ -5,6 +5,13 @@ const loginEnvelope = { code: "OK", data: { accessToken: "fixture-access", refre
 
 async function login(page) {
   await page.route("**/api/v1/auth/login", route => route.fulfill({ json: loginEnvelope }));
+  await page.route("**/api/v1/terms", route => route.fulfill({
+    json: { code: "OK", data: [{ id: 1, code: "FIXTURE", name: "合成学期" }] }
+  }));
+  await page.route("**/api/v1/enrollment/realtime-rounds?*", route => route.fulfill({
+    json: { code: "OK", data: [{ id: 1, phase: "SECOND",
+      opensAt: "2026-09-01T00:00:00Z", closesAt: "2027-09-01T00:00:00Z" }] }
+  }));
   await page.goto("/realtime");
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel("账号", { exact: true }).fill("fixture");
@@ -102,5 +109,8 @@ test("shows request outcomes and wraps a narrow timetable", async ({ page }) => 
   await page.getByLabel("学期代码").fill("FIXTURE");
   await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect(page.getByText(/第 1–3 节/)).toBeVisible();
-  expect(await page.locator("body").evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 750 });
+    expect(await page.locator("body").evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
+  }
 });

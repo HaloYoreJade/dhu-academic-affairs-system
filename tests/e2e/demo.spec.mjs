@@ -21,6 +21,10 @@ test("edits demo prerequisites and a teaching class, then checks and publishes a
   await page.getByLabel("课程代码", { exact: true }).fill("DEMO-SE-PRACTICE");
   await page.getByRole("button", { name: "查询先修" }).click();
   await expect(page.getByLabel(/先修课代码/)).toHaveValue("DEMO-SE-FOUNDATIONS");
+  await page.getByLabel(/先修课代码/).fill("");
+  await page.getByRole("button", { name: "保存先修配置" }).click();
+  await expect(page.getByText("先修规则已保存。")).toBeVisible();
+  await page.getByLabel(/先修课代码/).fill("DEMO-SE-FOUNDATIONS");
   await page.getByRole("button", { name: "保存先修配置" }).click();
   await expect(page.getByText("先修规则已保存。")).toBeVisible();
   await page.getByRole("button", { name: "教学任务", exact: true }).click();
@@ -32,7 +36,12 @@ test("edits demo prerequisites and a teaching class, then checks and publishes a
   await page.getByLabel("容量", { exact: true }).fill("11");
   await page.getByRole("button", { name: "保存教学班" }).click();
   await expect(page.getByText("教学班已保存。")).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: "容量 11" })).toBeVisible();
+  const changedClass = page.getByRole("listitem").filter({ hasText: "容量 11" });
+  await expect(changedClass).toBeVisible();
+  await changedClass.getByRole("button", { name: /编辑教学班/ }).click();
+  await page.getByLabel("容量", { exact: true }).fill("10");
+  await page.getByRole("button", { name: "保存教学班" }).click();
+  await expect(openClass).toBeVisible();
   await page.getByRole("button", { name: "排课发布" }).click();
   await page.getByLabel("学期代码").fill("DEMO-2027-SPRING");
   await page.getByRole("button", { name: "读取排课草稿" }).click();
@@ -53,7 +62,7 @@ test("edits demo prerequisites and a teaching class, then checks and publishes a
 
 async function chooseSection(page, selectionNo) {
   await page.getByRole("link", { name: "开课查询" }).click();
-  await page.getByLabel("学期", { exact: true }).selectOption("DEMO-2027-SPRING");
+  await page.getByRole("combobox", { name: /学期/ }).selectOption("DEMO-2027-SPRING");
   await page.getByLabel("课程名称或编号").fill("DEMO-SE-PRACTICE");
   await page.getByRole("button", { name: "查询开课" }).click();
   await page.getByRole("button", { name: "Enterprise Java Practice" }).click();

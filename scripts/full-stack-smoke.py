@@ -502,10 +502,10 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--seed-e2e", action="store_true", help="Prepare disposable data for browser write tests")
     mode.add_argument("--fault-drills", action="store_true", help="Stop and recover services on a local disposable demo")
-    parser.add_argument("--first-round-env", type=Path, help="Write Playwright IDs after seeding the TLS demo overlay")
+    mode.add_argument("--first-round-env", type=Path, help="Write Playwright IDs after seeding the TLS demo overlay")
     args = parser.parse_args()
-    if args.first_round_env and (not args.seed_e2e or not os.environ.get("FIRST_ROUND_FIXTURE_DIR")):
-        parser.error("--first-round-env requires --seed-e2e and the first-round demo overlay")
+    if args.first_round_env and not os.environ.get("FIRST_ROUND_FIXTURE_DIR"):
+        parser.error("--first-round-env requires the first-round demo overlay")
     seed_only = args.seed_e2e
     if args.fault_drills and (urlsplit(BASE_URL).hostname not in {"localhost", "127.0.0.1", "::1"}
             or (ROOT / COMPOSE_FILE).resolve() != ROOT / "infra/compose/docker-compose.full.yml"):
@@ -517,6 +517,21 @@ def main() -> int:
     wait_url(f"{BASE_URL}/actuator/health/readiness")
 
     admin_token = login(ADMIN_USERNAME, ADMIN_PASSWORD)
+    if args.first_round_env:
+        term_id = lookup_id("terms", TERM_CODE, admin_token)
+        student_id = lookup_id("students", STUDENT_CODE, admin_token)
+        if term_id is None or student_id is None:
+            raise RuntimeError("Seed the browser demo before preparing first-round fixtures")
+        base = "/api/v1/admin/academic/teaching/tasks"
+        tasks = api("GET", f"{base}?{urlencode({'termCode': TERM_CODE, 'courseCode': COURSE_CODE})}",
+                    token=admin_token)["data"]["items"]
+        task = next(item for item in tasks if item["courseCode"] == COURSE_CODE)
+        classes = api("GET", f"{base}/{task['id']}", token=admin_token)["data"]["classes"]
+        class_id = next(item["id"] for item in classes if item["section"]["classNo"] == "01")
+        seed_first_round(admin_token, term_id, class_id, student_id,
+                         Path(os.environ["FIRST_ROUND_FIXTURE_DIR"]), args.first_round_env)
+        return 0
+
     student_token = login(STUDENT_USERNAME, STUDENT_PASSWORD)
 
     print("Creating synthetic academic data through public application APIs...")
@@ -653,11 +668,12 @@ def main() -> int:
     )
     if checked["data"]["conflicts"]:
         raise RuntimeError(f"Unexpected schedule conflicts: {checked}")
-    published = api(
-        "POST", "/api/v1/admin/schedule/publish", token=admin_token, body=revision
-    )
-    if int(published["data"]["publication"]["revision"]) != 1:
-        raise RuntimeError(f"Unexpected publication: {published}")
+    if not seed_only:
+        published = api(
+            "POST", "/api/v1/admin/schedule/publish", token=admin_token, body=revision
+        )
+        if int(published["data"]["publication"]["revision"]) != 1:
+            raise RuntimeError(f"Unexpected publication: {published}")
 
     print("Creating a synthetic realtime snapshot and confirming one enrollment...")
     sql = f"""
@@ -734,9 +750,6 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
     compose_exec(["redis", "redis-cli"], redis_commands)
 
     if seed_only:
-        if args.first_round_env:
-            seed_first_round(admin_token, term_id, teaching_class_id, student_id,
-                             Path(os.environ["FIRST_ROUND_FIXTURE_DIR"]), args.first_round_env)
         print("Synthetic browser fixtures ready. Complete enrollment through the student UI.")
         return 0
 

@@ -119,11 +119,13 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
           first_round_env="$RUNNER_TEMP/first-round.env"
-          python3 scripts/full-stack-smoke.py --seed-e2e --first-round-env "$first_round_env"
+          python3 scripts/full-stack-smoke.py --seed-e2e
+          pnpm exec playwright test --grep "edits demo prerequisites"
+          python3 scripts/full-stack-smoke.py --first-round-env "$first_round_env"
           set -a
           source "$first_round_env"
           set +a
-          pnpm exec playwright test
+          pnpm exec playwright test --grep-invert "edits demo prerequisites"
 
       - name: Verify HTTP errors, retries and narrow layout through Playwright
         if: matrix.mode == 'browser' && !cancelled()
