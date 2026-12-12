@@ -64,7 +64,7 @@
 
 ### 开课课程目录
 
-审核后的课程目录可通过 `POST /api/v1/admin/academic/catalog/batches` 整批保存。控制台可按学期查询批次，在保存前比较同学期历史批次并读取结构化错误。通过返回的 `batchId` 分页读取课程和来源。目录中的学院保留原表名称。教学班继续通过教学任务接口维护。[分页、预览、文件限制及回滚提示](../course-catalog-import.md#导入控制台)
+审核后的课程目录可通过 `POST /api/v1/admin/academic/catalog/batches` 整批保存。控制台可按学期查询批次，在保存前比较同学期历史批次并读取结构化错误。通过返回的 `batchId` 分页读取课程和来源，根据 `current` 和 `rolledBackAt` 显示批次状态。确认回滚后调用 `POST /api/v1/admin/academic/catalog/batches/{batchId}/rollback`，用返回的 `currentBatchId` 展示新的当前批次。目录中的学院保留原表名称。教学班继续通过教学任务接口维护。[开课目录导入控制台](../course-catalog-import.md#导入控制台)
 
 ## 排课维护和发布
 
@@ -112,6 +112,8 @@
 
 `dayOfWeek` 从周一 `1` 到周日 `7`。`weekPattern` 支持 `ALL`、`ODD`、`EVEN`。可选字段 `unavailable` 用于教师或教室的不可用时间，`campusTransferMinutes` 用于跨校区通勤约束。实际发布前应覆盖该学期已登记的全部教学班。[排课规则](../scheduling.md)
 
+教务端用 `GET /api/v1/admin/schedule/{termCode}/published-week?week=1&page=1&size=20` 查询已发布的安排，可选 `courseCode` 精确筛选。返回学期、周次、已发布版本和 `lessons` 分页，草稿修改不会改变此查询。缺少 `academic:write` 返回 HTTP 403，未发布返回 HTTP 404。
+
 ## 学生和教师周课表
 
 - 管理端用 `PUT /api/v1/admin/schedule/accounts/{username}` 绑定项目账号，提交 `{ "kind": "STUDENT", "code": "DEMO-S01" }` 或 `{ "kind": "TEACHER", "code": "DEMO-T01" }`。
@@ -123,3 +125,11 @@
 ## 选课接口
 
 独立的 `enrollment-service` 默认端口为 `8081`，可以用 `GET /api/v1/enrollment/ping` 检查连通性。学生端选课联调见[首次志愿提交](../first-round-intent-contract.md)和[实时选课、退课及候补](../realtime-enrollment-guide.md)。
+
+## 学生端页面
+
+学生端登录后可查看个人培养方案，提交首次志愿、读取录取结果，并通过实时选课页面办理选课、候补、取消候补及退课。页面保留异步请求编号，用于查询最终状态。超时、限流或网关故障可在当前页面用相同编号重试同一操作，该操作继续使用同一幂等键。
+
+学生和教师用自己的项目账号进入周课表。学期代码和周次由本人填写，课表显示已发布版本、日期、节次、校区和教室。跨节课程占用对应时段，重叠时段有文字提示。
+
+学期、轮次、课程目录与教学班列表仍缺少学生可读的公开接口。联调时按项目教务提供的学期代码、轮次及教学班编号填写，请勿用管理员接口作为学生端数据源。
