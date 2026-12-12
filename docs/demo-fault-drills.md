@@ -7,7 +7,7 @@
 - 已安装依赖后用 `pnpm exec playwright install chromium` 准备浏览器。
 - 在一个终端运行 `pnpm dev:student`。另一个终端运行 `pnpm exec playwright test`，用受控 HTTP 响应测试故障反馈、刷新令牌、重复点击、整数精度和窄屏课表。
 - 用全新的演示数据卷运行 `pnpm demo:up`，然后运行 `python scripts/full-stack-smoke.py --seed-e2e`，初始化一个可选教学班和一个满额班。设置 `$env:E2E_MODE = "demo"` 后运行 `pnpm exec playwright test`。用例经网关使用真实 API，会修改合成学期的教学班容量并发布新的课表版本。学生场景覆盖满额、候补加入和取消、实时选课、退课、原请求状态及课表变化。用 `E2E_BASE_URL` 覆盖网关地址。完整 smoke 仍可在独立的干净演示环境用 `pnpm demo:smoke` 执行。
-- 首次志愿需要启用首次选课服务和资格快照。为合成学生准备开放轮次后设置 `E2E_FIRST_ROUND_ID` 与 `E2E_FIRST_ROUND_CLASS_ID`，浏览器会提交志愿并读取待发布结果。批次发布和复核请按 [首次录取与发布](first-round-allocation.md) 操作。
+- CI 的浏览器任务会启动首次选课的 Compose 扩展，并生成仅供该任务使用的 TLS 证书。管理员浏览器用例先编辑教学班并发布排课，脚本再通过项目原有导入器建立合成轮次和资格快照。浏览器随后提交志愿并读取待发布结果。批次发布和复核见 [首次录取与发布](first-round-allocation.md)。
 - 浏览器测试与 Redis、Kafka、MySQL 故障演练应分别记录证据。
 
 ## 故障注入
@@ -37,4 +37,15 @@ Invoke-DemoCompose ps
 3. 区分受理、确认、拒绝和待对账，核对周课表与班级容量。
 4. 展示一项故障的页面反馈、恢复动作和恢复后原请求的最终状态。
 
-当前文档提供可执行步骤。实际全栈通过记录需由运行结果补充，禁止把浏览器拦截的 HTTP 响应计作真实故障演练证据。
+## 实际演练记录
+
+2026 年 12 月 12 日，GitHub Actions 在独立 Compose 环境对合成学生执行停服和恢复。记录可在 [恢复演练任务](https://github.com/HaloYoreJade/dhu-academic-affairs-system/actions/runs/48916540564/job/150444829169) 查看。
+
+| 场景 | 停止后观测 | 恢复验证 |
+| --- | --- | --- |
+| Redis | 退课 HTTP 503，原选课仍为 `CONFIRMED` | 原请求可继续查询 |
+| Kafka | 退课 HTTP 503 | 使用原幂等键重放，返回同一请求编号，状态最终为 `CONFIRMED` |
+| MySQL | 查询培养方案收到网关 HTTP 504 | 恢复后再次返回同一已发布培养方案 |
+| 选课服务重启 | 进程完成重启 | 仍能读取同一退课结果，个人课表已移除相应教学班 |
+
+受控 HTTP 响应的浏览器用例独立于上述实际演练。

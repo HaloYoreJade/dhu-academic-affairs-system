@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
@@ -336,6 +337,66 @@ def compose_exec(args: list[str], stdin: str) -> None:
         )
 
 
+def seed_first_round(admin_token: str, term_id: int, class_id: int, student_id: int,
+                     fixture: Path, test_env: Path) -> None:
+    facts = api("GET", f"/api/v1/admin/academic/enrollment/terms/{term_id}/teaching-classes/"
+                f"{class_id}?studentId={student_id}", token=admin_token)["data"]
+    schedule, prerequisites, credit, student = (
+        facts["publishedSchedule"], facts["prerequisites"], facts["curriculumCredit"], facts["student"]
+    )
+    round_id, rule_version = 101, 1
+    now = datetime.now(timezone.utc)
+    opens = int(now.timestamp() * 1000) + 30_000
+    closes = opens + 900_000
+    snapshot = {
+        "roundId": round_id, "termId": term_id, "ruleVersion": rule_version,
+        "capturedAt": now.isoformat(), "catalogComplete": True,
+        "catalogVersion": "E2E-CATALOG", "registrationVersion": "E2E-REGISTRATION",
+        "transcriptVersion": "E2E-TRANSCRIPT", "enrollmentVersion": "E2E-EMPTY-ENROLLMENT",
+        "policyVersion": "E2E-POLICY", "operatorRef": "E2E-FIXTURE",
+        "scheduleRevision": schedule["revision"], "acceptedTaskStatuses": [facts["teachingTaskStatus"]],
+        "classes": {str(class_id): {
+            "courseCode": facts["courseCode"], "termActive": facts["termActive"],
+            "taskStatus": facts["teachingTaskStatus"], "capacity": facts["capacity"], "occupiedSeats": 0,
+            "targetMajorCodes": facts["targetMajorCodes"], "majorPriority": facts["majorPriority"],
+            "restrictToTargetMajors": True, "prerequisiteVersion": prerequisites["version"],
+            "prerequisiteCourses": prerequisites["prerequisiteCourseCodes"],
+            "slots": [{key: row[key] for key in ("date", "startsAt", "endsAt")} for row in schedule["slots"]],
+            "allowedGradeYears": [student["gradeYear"]],
+        }},
+        "students": {str(student_id): {
+            "active": student["active"], "registered": True,
+            "gradeYear": student["gradeYear"], "majorCode": student["majorCode"],
+            "completedCourses": [PREREQUISITE_COURSE_CODE],
+            "confirmedCourses": [], "confirmedSlots": [], "currentCredits": 0, "creditLimit": 20,
+        }},
+        "rules": {f"{student_id}/{class_id}": {
+            "priorityTier": 0, "allowRetake": False, "courseCredits": credit["credits"],
+            "planId": credit["planId"], "creditSourceVersion": credit["planVersion"],
+        }},
+    }
+    (fixture / "academic-snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
+    compose_exec(
+        ["mysql", "sh", "-c", 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$FIRST_ROUND_DATABASE"'],
+        "INSERT INTO fr_round (round_id, term_id, rule_version, opens_ms, closes_ms) "
+        f"VALUES ({round_id}, {term_id}, {rule_version}, {opens}, {closes});",
+    )
+    compose_exec(["enrollment-service", "sh", "-c", """
+        export ENROLLMENT_FIRST_ROUND_JDBC_URL="$ENROLLMENT_FIRSTROUND_JDBCURL"
+        export ENROLLMENT_FIRST_ROUND_USERNAME="$ENROLLMENT_FIRSTROUND_USERNAME"
+        export ENROLLMENT_FIRST_ROUND_PASSWORD="$ENROLLMENT_FIRSTROUND_PASSWORD"
+        export ENROLLMENT_FIRST_ROUND_ACADEMIC_BASE_URL="$ENROLLMENT_FIRSTROUND_ACADEMICBASEURL"
+        export ENROLLMENT_FIRST_ROUND_ACADEMIC_TOKEN="$ENROLLMENT_FIRSTROUND_ACADEMICTOKEN"
+        exec java -Dloader.main=com.dhu.courseselection.enrollment.selection.academic.AcademicSnapshotImport \
+            -cp /app/application.jar org.springframework.boot.loader.launch.PropertiesLauncher \
+            /fixture/academic-snapshot.json
+    """], "")
+    time.sleep(max(0, (opens + 1 - time.time() * 1000) / 1000))
+    with test_env.open("a", encoding="utf-8") as handle:
+        handle.write(f"E2E_FIRST_ROUND_ID={round_id}\nE2E_FIRST_ROUND_CLASS_ID={class_id}\n")
+    print(f"Synthetic first-round window ready: {round_id}")
+
+
 def compose_service(*args: str) -> None:
     subprocess.run([*COMPOSE, *args], cwd=ROOT, check=True, timeout=150)
 
@@ -441,7 +502,10 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--seed-e2e", action="store_true", help="Prepare disposable data for browser write tests")
     mode.add_argument("--fault-drills", action="store_true", help="Stop and recover services on a local disposable demo")
+    mode.add_argument("--first-round-env", type=Path, help="Write Playwright IDs after seeding the TLS demo overlay")
     args = parser.parse_args()
+    if args.first_round_env and not os.environ.get("FIRST_ROUND_FIXTURE_DIR"):
+        parser.error("--first-round-env requires the first-round demo overlay")
     seed_only = args.seed_e2e
     if args.fault_drills and (urlsplit(BASE_URL).hostname not in {"localhost", "127.0.0.1", "::1"}
             or (ROOT / COMPOSE_FILE).resolve() != ROOT / "infra/compose/docker-compose.full.yml"):
@@ -453,6 +517,21 @@ def main() -> int:
     wait_url(f"{BASE_URL}/actuator/health/readiness")
 
     admin_token = login(ADMIN_USERNAME, ADMIN_PASSWORD)
+    if args.first_round_env:
+        term_id = lookup_id("terms", TERM_CODE, admin_token)
+        student_id = lookup_id("students", STUDENT_CODE, admin_token)
+        if term_id is None or student_id is None:
+            raise RuntimeError("Seed the browser demo before preparing first-round fixtures")
+        base = "/api/v1/admin/academic/teaching/tasks"
+        tasks = api("GET", f"{base}?{urlencode({'termCode': TERM_CODE, 'courseCode': COURSE_CODE})}",
+                    token=admin_token)["data"]["items"]
+        task = next(item for item in tasks if item["courseCode"] == COURSE_CODE)
+        classes = api("GET", f"{base}/{task['id']}", token=admin_token)["data"]["classes"]
+        class_id = next(item["id"] for item in classes if item["section"]["classNo"] == "01")
+        seed_first_round(admin_token, term_id, class_id, student_id,
+                         Path(os.environ["FIRST_ROUND_FIXTURE_DIR"]), args.first_round_env)
+        return 0
+
     student_token = login(STUDENT_USERNAME, STUDENT_PASSWORD)
 
     print("Creating synthetic academic data through public application APIs...")
@@ -542,6 +621,17 @@ def main() -> int:
     teaching_class_id = class_ids["01"]
     verify_curriculum(admin_token, student_token, term_id, teaching_class_id, student_id)
 
+    scheduled_classes = [
+        {
+            "teachingClassId": class_id,
+            "classGroupCodes": [CLASS_GROUP_CODE],
+            "meetings": [{
+                "roomCode": "DEMO-ROOM-A", "firstWeek": 1, "lastWeek": 4,
+                "weekPattern": "ALL", "dayOfWeek": day, "periods": [1, 2],
+            }],
+        }
+        for day, class_id in enumerate(class_ids.values(), start=1)
+    ]
     api(
         "PUT",
         f"/api/v1/admin/schedule/{TERM_CODE}/draft",
@@ -566,22 +656,7 @@ def main() -> int:
                         "capacity": 60,
                     }
                 ],
-                "classes": [
-                    {
-                        "teachingClassId": teaching_class_id,
-                        "classGroupCodes": [CLASS_GROUP_CODE],
-                        "meetings": [
-                            {
-                                "roomCode": "DEMO-ROOM-A",
-                                "firstWeek": 1,
-                                "lastWeek": 4,
-                                "weekPattern": "ALL",
-                                "dayOfWeek": 1,
-                                "periods": [1, 2],
-                            }
-                        ],
-                    }
-                ],
+                "classes": scheduled_classes,
                 "unavailable": [],
                 "campusTransferMinutes": 0,
             },
@@ -593,11 +668,12 @@ def main() -> int:
     )
     if checked["data"]["conflicts"]:
         raise RuntimeError(f"Unexpected schedule conflicts: {checked}")
-    published = api(
-        "POST", "/api/v1/admin/schedule/publish", token=admin_token, body=revision
-    )
-    if int(published["data"]["publication"]["revision"]) != 1:
-        raise RuntimeError(f"Unexpected publication: {published}")
+    if not seed_only:
+        published = api(
+            "POST", "/api/v1/admin/schedule/publish", token=admin_token, body=revision
+        )
+        if int(published["data"]["publication"]["revision"]) != 1:
+            raise RuntimeError(f"Unexpected publication: {published}")
 
     print("Creating a synthetic realtime snapshot and confirming one enrollment...")
     sql = f"""
@@ -657,6 +733,7 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
             f"cutoff demo-synthetic sourceSha256 {empty_hash} initialEntries 8",
             f"HSET {snapshot_prefix}round:{ROUND_ID} phase SECOND opens 0 "
             "closes 4102444800000 withdraw DIRECT waitlist 1 rateLimit 60",
+            f"SADD {snapshot_prefix}round-directory {ROUND_ID}",
             f"SADD {snapshot_prefix}classes:{ROUND_ID} {teaching_class_id}",
             f"HSET {snapshot_prefix}class:{teaching_class_id} "
             f"cost 300 tokens {COURSE_CODE}",
