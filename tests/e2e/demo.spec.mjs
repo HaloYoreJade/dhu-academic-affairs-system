@@ -183,10 +183,13 @@ test("submits a first-round intent and checks the result before and after public
   }, { timeout: 65_000, intervals: [1000, 2000, 3000] }).toBe(200);
   const published = await request.post(batch + "/publish", { headers });
   expect(published.ok()).toBe(true);
-  expect((await published.json()).data.status).toBe("PUBLISHED");
+  expect((await published.json()).data.state).toBe("PUBLISHED");
 
   await page.getByRole("button", { name: "查询录取结果" }).click();
   await expect(page.getByText(/教学班.*已录取/)).toBeVisible();
+  await expect(page.getByText("志愿已提交，等待结果发布")).toHaveCount(0);
+  await page.getByLabel("已配置轮次").selectOption("");
+  await expect(page.getByText(/教学班.*已录取/)).toHaveCount(0);
 });
 
 test("creates a teacher through the admin UI and reads the teacher timetable", async ({ page, request }) => {
