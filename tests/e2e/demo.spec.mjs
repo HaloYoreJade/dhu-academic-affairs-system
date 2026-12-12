@@ -231,7 +231,7 @@ function catalogBody(courses) {
   });
 }
 
-test("previews, corrects and records course imports against the live API", async ({ page }) => {
+test("previews, rolls back and retains course imports against the live API", async ({ page }) => {
   await login(page, "ADMIN");
   await page.getByRole("button", { name: "导入控制台" }).click();
   const console = page.getByRole("region", { name: "导入控制台" });
@@ -255,8 +255,7 @@ test("previews, corrects and records course imports against the live API", async
   await expect(firstResult).toBeVisible();
   const batchId = (await firstResult.textContent()).match(/已保存批次 (\d+)/)[1];
   await firstResult.getByRole("button", { name: "查看结果" }).click();
-  await expect(console.getByRole("button", { name: "回滚批次" })).toBeDisabled();
-  await expect(console.getByText(/此批次不支持回滚/)).toBeVisible();
+  await expect(console.getByRole("heading", { name: new RegExp(`批次 ${batchId} .*当前批次`) })).toBeVisible();
   await console.getByText("来源与版本", { exact: true }).click();
   await expect(console.getByText("demo-browser-catalog", { exact: true })).toBeVisible();
 
@@ -269,4 +268,25 @@ test("previews, corrects and records course imports against the live API", async
   await expect(console.getByRole("status").filter({ hasText: "已保存批次" })).toBeVisible();
   await console.getByRole("button", { name: "查看结果" }).click();
   await expect(console.getByRole("listitem").filter({ hasText: "DEMO-CATALOG-001" })).toContainText("3 学分");
+  const revised = console.getByRole("heading", { name: /^批次 .*当前批次$/ });
+  const revisedId = (await revised.textContent()).match(/批次 (\d+)/)[1];
+  expect(revisedId).not.toBe(batchId);
+
+  const rollback = console.getByRole("button", { name: "回滚批次", exact: true });
+  await rollback.click();
+  const confirmation = console.getByRole("group", { name: "确认回滚批次" });
+  await confirmation.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(revised).toBeVisible();
+  await rollback.click();
+  await confirmation.getByRole("button", { name: "确认回滚", exact: true }).click();
+  const feedback = console.getByRole("status").filter({ hasText: `批次 ${revisedId} 已回滚` });
+  await expect(feedback).toContainText(`当前批次 ${batchId}`);
+  await expect(console.getByRole("heading", { name: new RegExp(`批次 ${revisedId} .*已回滚`) })).toBeVisible();
+  await expect(console.getByRole("listitem").filter({ hasText: "DEMO-CATALOG-001" })).toContainText("3 学分");
+  await feedback.getByRole("button", { name: "查看当前批次" }).click();
+  await expect(console.getByRole("heading", { name: new RegExp(`批次 ${batchId} .*当前批次`) })).toBeVisible();
+  await expect(console.getByRole("listitem").filter({ hasText: "DEMO-CATALOG-001" })).toContainText("2 学分");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
