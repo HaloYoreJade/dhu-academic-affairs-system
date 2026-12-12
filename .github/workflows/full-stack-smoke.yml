@@ -194,5 +194,5 @@ jobs:
           REALTIME_REDIS_SERVER: /usr/bin/redis-server
         run: >-
           ./mvnw -B -ntp -pl services/campus-core,services/enrollment-service -am
-          -Dtest=CourseCatalogIntegrationTest,StudentOfferingsIntegrationTest,JdbcFirstRoundStoreTest,RealtimeHttpTest,RedisRealtimeLedgerTest,SchedulingIntegrationTest
+          -Dtest=AcademicExtrasIntegrationTest,CourseCatalogIntegrationTest,StudentOfferingsIntegrationTest,JdbcFirstRoundStoreTest,RealtimeHttpTest,RedisRealtimeLedgerTest,SchedulingIntegrationTest
           -Dsurefire.failIfNoSpecifiedTests=false test

@@ -95,6 +95,13 @@ test("edits demo prerequisites and a teaching class, then checks and publishes a
     await page.setViewportSize({ width, height: 850 });
     expect(await page.locator("body").evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
   }
+  await page.getByRole("button", { name: "发布公告", exact: true }).click();
+  const notices = page.getByRole("region", { name: "发布公告" });
+  await notices.getByLabel("公告学期代码").fill("DEMO-2027-SPRING");
+  await notices.getByLabel("公告标题").fill("演示教务公告");
+  await notices.getByLabel("公告内容").fill("本公告用于核对全栈验收。");
+  await notices.getByRole("button", { name: "发布公告", exact: true }).click();
+  await expect(notices.getByRole("status")).toHaveText("已发布公告：演示教务公告");
 });
 
 
@@ -150,6 +157,19 @@ test("uses the live catalog, waitlist, registration, withdrawal and timetable as
   await readTimetable(page);
   await expect(page.getByText("Enterprise Java Practice", { exact: true })).toBeVisible();
 
+  await page.getByRole("link", { name: "教务公告" }).click();
+  await expect(page.getByRole("heading", { name: "演示教务公告" })).toBeVisible();
+  await expect(page.getByText("本公告用于核对全栈验收。")).toBeVisible();
+  await page.getByRole("link", { name: "教材意向" }).click();
+  await page.getByRole("combobox", { name: "学期" }).selectOption("DEMO-2027-SPRING");
+  await page.getByRole("button", { name: "查询教材意向" }).click();
+  await page.getByRole("button", { name: "需要教材", exact: true }).click();
+  await expect(page.getByText("Enterprise Java Practice的教材意向已保存。")).toBeVisible();
+  await page.getByRole("button", { name: "查询教材意向" }).click();
+  await expect(page.getByRole("button", { name: "需要教材", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
   await chooseSection(page, "000001");
   await enrollment.fill(enrollmentId);
   await page.getByRole("button", { name: "退课", exact: true }).click();
@@ -157,6 +177,25 @@ test("uses the live catalog, waitlist, registration, withdrawal and timetable as
   await readTimetable(page);
   await expect(page.getByText(/发布版/)).toBeVisible();
   await expect(page.getByText("Enterprise Java Practice", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "教材意向" }).click();
+  await page.getByRole("combobox", { name: "学期" }).selectOption("DEMO-2027-SPRING");
+  await page.getByRole("button", { name: "查询教材意向" }).click();
+  await expect(page.getByText("该学期暂无已确认选课的教学班。")).toBeVisible();
+});
+
+test("reads course statistics and downloads the authenticated CSV", async ({ page }) => {
+  await login(page, "ADMIN");
+  await page.getByRole("button", { name: "教务统计", exact: true }).click();
+  const report = page.getByRole("region", { name: "教务统计", exact: true });
+  await report.getByLabel("统计学期代码").fill("DEMO-2027-SPRING");
+  await report.getByRole("button", { name: "查询统计", exact: true }).click();
+  const course = report.getByRole("row").filter({ hasText: "Enterprise Java Practice" });
+  await expect(course.getByRole("cell").last()).toHaveText("1");
+  const download = page.waitForEvent("download");
+  await report.getByRole("button", { name: "导出 CSV", exact: true }).click();
+  expect((await download).suggestedFilename()).toBe("DEMO-2027-SPRING-academic-statistics.csv");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("submits a first-round intent and checks the result before and after publication", async ({ page, request }) => {
@@ -317,4 +356,10 @@ test("previews, rolls back and retains course imports against the live API", asy
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await login(page, "STUDENT");
+  await page.getByRole("link", { name: "开课查询" }).click();
+  await page.getByRole("combobox", { name: /学期/ }).selectOption("DEMO-2027-SPRING");
+  await page.getByLabel("课程名称或编号").fill("DEMO-CATALOG-001");
+  await page.getByRole("button", { name: "查询开课" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "DEMO-CATALOG-001" })).toContainText("2 学分");
 });
