@@ -64,7 +64,7 @@
 
 ### 开课课程目录
 
-审核后的课程目录可通过 `POST /api/v1/admin/academic/catalog/batches` 整批保存。控制台可按学期查询批次，在保存前比较同学期历史批次并读取结构化错误。通过返回的 `batchId` 分页读取课程和来源。目录中的学院保留原表名称。教学班继续通过教学任务接口维护。[分页、预览、文件限制及回滚提示](../course-catalog-import.md#导入控制台)
+审核后的课程目录可通过 `POST /api/v1/admin/academic/catalog/batches` 整批保存。控制台可按学期查询批次，在保存前比较同学期历史批次并读取结构化错误。通过返回的 `batchId` 分页读取课程和来源，根据 `current` 和 `rolledBackAt` 显示批次状态。确认回滚后调用 `POST /api/v1/admin/academic/catalog/batches/{batchId}/rollback`，用返回的 `currentBatchId` 展示新的当前批次。目录中的学院保留原表名称。教学班继续通过教学任务接口维护。[开课目录导入控制台](../course-catalog-import.md#导入控制台)
 
 ## 排课维护和发布
 
