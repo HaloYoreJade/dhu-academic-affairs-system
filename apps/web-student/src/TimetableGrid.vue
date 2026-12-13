@@ -5,7 +5,9 @@ import type { Lesson, ScheduleChanges } from "./timetable";
 
 const props = defineProps<{ lessons: Lesson[]; changes?: ScheduleChanges }>();
 const days = computed(() => layoutWeek(props.lessons));
-const periodCount = computed(() => Math.max(1, ...props.lessons.map(lesson => lesson.lastPeriod)));
+const periodCount = computed(() => Math.max(1, ...days.value.flatMap(day =>
+  day.entries.map(entry => entry.lesson.lastPeriod)
+)));
 const changeGroups = computed(() => [
   { title: "调整后的安排", lessons: props.changes?.added ?? [] },
   { title: "上一版本的原安排", lessons: props.changes?.removed ?? [] },
