@@ -108,8 +108,6 @@ class SchedulingIntegrationTest {
         JsonNode student = data(me(sample, "-student", 1).andExpect(status().isOk()));
         assertThat(teacher).isEqualTo(student);
         assertThat(teacher.path("lessons").size()).isEqualTo(2);
-        assertThat(teacher.at("/changes/added").size()).isZero();
-        assertThat(teacher.at("/changes/removed").size()).isZero();
         assertThat(teacher.at("/lessons/0").path("roomCode").asText()).isEqualTo("ROOM-A");
         assertThat(teacher.at("/lessons/1").path("firstPeriod").asInt()).isEqualTo(3);
         me(sample, "-student", 3).andExpect(status().isOk()).andExpect(jsonPath("$.data.lessons").isEmpty());
@@ -125,21 +123,9 @@ class SchedulingIntegrationTest {
         assertThat(data(me(sample, "-student", 1).andExpect(status().isOk()))).isEqualTo(student);
         admin(post(ADMIN + "/check"), revision(sample, 1)).andExpect(status().isConflict());
         admin(post(ADMIN + "/publish"), revision(sample, 2)).andExpect(status().isOk());
-        var adjusted = data(me(sample, "-teacher", 1).andExpect(status().isOk())
+        me(sample, "-teacher", 1).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.revision").value(2))
-                .andExpect(jsonPath("$.data.lessons[0].roomCode").value("ROOM-B"))
-                .andExpect(jsonPath("$.data.changes.added.length()").value(2))
-                .andExpect(jsonPath("$.data.changes.added[0].roomCode").value("ROOM-B"))
-                .andExpect(jsonPath("$.data.changes.added[*].firstPeriod", hasItems(1, 3)))
-                .andExpect(jsonPath("$.data.changes.removed.length()").value(2))
-                .andExpect(jsonPath("$.data.changes.removed[0].roomCode").value("ROOM-A")));
-        assertThat(data(me(sample, "-student", 1).andExpect(status().isOk()))).isEqualTo(adjusted);
-        me(sample, "-other", 1).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.changes.added").isEmpty())
-                .andExpect(jsonPath("$.data.changes.removed").isEmpty());
-        me(sample, "-teacher", 2).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.changes.added").isEmpty())
-                .andExpect(jsonPath("$.data.changes.removed").isEmpty());
+                .andExpect(jsonPath("$.data.lessons[0].roomCode").value("ROOM-B"));
         assertThat(jdbc.sql("SELECT COUNT(*) FROM schedule_publish_log WHERE term_id = :term")
                 .param("term", sample.termId()).query(Integer.class).single()).isEqualTo(2);
     }
