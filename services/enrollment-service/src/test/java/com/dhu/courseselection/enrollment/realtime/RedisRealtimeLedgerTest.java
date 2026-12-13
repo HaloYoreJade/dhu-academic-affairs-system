@@ -365,6 +365,30 @@ class RedisRealtimeLedgerTest {
     }
 
     @Test
+    void roundDirectoryOnlyReadsPublishedRoundsForTheRequestedTermAndClass() {
+        fails("UNAVAILABLE", () -> ledger.rounds("synthetic", null));
+        assertThat(ledger.rounds("other-term", null)).isEmpty();
+
+        redis.delete("dhu:rt:active");
+        String next = "round-directory-fixture";
+        String staged = "dhu:rt:v:" + next + ":";
+        stageFixture(next);
+        long exactRoundId = 9007199254740993L;
+        assertThat(redis.copy(staged + "round:1", staged + "round:" + exactRoundId, false)).isTrue();
+        redis.opsForSet().add(staged + "classes:" + exactRoundId, "22");
+        redis.opsForHash().put(staged + "manifest", "initialEntries", "99");
+        seal(next);
+        assertThat(validateCutover("", next)).isEqualTo("VERIFIED");
+        fails("UNAVAILABLE", () -> ledger.rounds("synthetic", null));
+        assertThat(publish("", next)).isEqualTo("OK");
+
+        assertThat(ledger.rounds("synthetic", 22L)).extracting(RealtimeLedger.RoundWindow::id)
+                .containsExactly(1L, exactRoundId);
+        assertThat(ledger.rounds("synthetic", 21L)).extracting(RealtimeLedger.RoundWindow::id).containsExactly(1L);
+        assertThat(ledger.rounds("synthetic", 23L)).isEmpty();
+    }
+
+    @Test
     void firstSnapshotChecksSourceInventoryAndRoundConfiguration() {
         redis.delete("dhu:rt:active");
         stageFixture("partial");
@@ -390,6 +414,24 @@ class RedisRealtimeLedgerTest {
         assertThat(ledger.repairIdleAvailability(1, 21, 1, 2)).isTrue();
         assertThat(publish(old, "rebuilt")).isEqualTo("NOT_VERIFIED");
         assertThat(validateCutover(old, "rebuilt")).isEqualTo("MISMATCH");
+    }
+
+    @Test
+    void legacyVerifiedProofMustRebuildTheRoundDirectoryBeforePublish() {
+        String old = redis.opsForValue().get("dhu:rt:active");
+        String next = "legacy-verified";
+        String staged = "dhu:rt:v:" + next + ":";
+        stageFixture(next);
+        seal(next);
+        redis.opsForValue().set("dhu:rt:admissions-paused", "1");
+        redis.opsForHash().putAll(staged + "cutover", java.util.Map.of(
+                "format", "2", "source", old, "revision", "0", "status", "VERIFIED"));
+
+        assertThat(publish(old, next)).isEqualTo("NOT_VERIFIED");
+        assertThat(redis.hasKey(staged + "round-directory")).isFalse();
+        assertThat(validateCutover(old, next)).isEqualTo("VERIFIED");
+        assertThat(redis.opsForSet().isMember(staged + "round-directory", "1")).isTrue();
+        assertThat(publish(old, next)).isEqualTo("OK");
     }
 
     void stageFixture(String version) {
