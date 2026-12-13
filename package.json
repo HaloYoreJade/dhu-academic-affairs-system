@@ -14,5 +14,8 @@
     "demo:smoke": "python scripts/full-stack-smoke.py",
     "demo:down": "docker compose --env-file .env.full-stack.example -f infra/compose/docker-compose.full.yml down",
     "demo:reset": "docker compose --env-file .env.full-stack.example -f infra/compose/docker-compose.full.yml down -v"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1"
   }
 }
