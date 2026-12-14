@@ -84,7 +84,8 @@ async function authorizedResponse(url: string, options: RequestInit = {}): Promi
   const response = await fetch(url, { ...options, headers, signal: AbortSignal.timeout(15000) });
   if (response.status === 401 && token.value) {
     resetSession();
-    throw new Error("登录已失效，请重新登录。");
+    error.value = "登录已失效，请重新登录。";
+    throw new Error(error.value);
   }
   return response;
 }
